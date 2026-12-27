@@ -391,8 +391,8 @@ addEventListener("keydown", e => {   // solo per la prova al computer
   if (r) demoYaw += r; if (s && cur) Object.assign(pos, toGeo(Math.sin(heading()) * s, Math.cos(heading()) * s));
 });
 
-// le posizioni si riscaricano ogni minuto e quando si torna sulla pagina
-setInterval(() => { if (!document.hidden) download(); }, 60000);
+// le posizioni si riscaricano ogni ora e quando si torna sulla pagina
+setInterval(() => { if (!document.hidden) download(); }, 60 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) download(); });
 addEventListener("resize", resize);
 resize(); refresh(); download(); requestAnimationFrame(frame);
