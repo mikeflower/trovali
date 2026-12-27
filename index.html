@@ -19,7 +19,6 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 button:disabled{opacity:.5}
 .main{background:var(--sun)}
 .quiet{background:#e3eff0}
-.danger{color:var(--red)}
 
 /* schermata iniziale */
 #home{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;overflow:auto;padding:20px max(20px,env(safe-area-inset-left)) calc(20px + env(safe-area-inset-bottom))}
@@ -31,7 +30,7 @@ button:disabled{opacity:.5}
 
 /* barra di gioco */
 #hud{position:fixed;inset:0;pointer-events:none;padding:calc(12px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));display:flex;flex-direction:column;justify-content:space-between}
-#hud button,#hud .panel{pointer-events:auto}
+#hud button{pointer-events:auto}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 #score{background:var(--sun);border-radius:16px;padding:6px 16px;text-align:center;font-weight:700;font-size:14px;line-height:1.2}
 #score b{display:block;font-size:34px;line-height:1.05;font-variant-numeric:tabular-nums}
@@ -39,27 +38,12 @@ button:disabled{opacity:.5}
 @keyframes pop{40%{transform:scale(1.25)}}
 .bottom{display:grid;gap:10px;justify-items:center;width:100%;max-width:480px;margin:0 auto}
 .pill{background:rgba(6,50,59,.86);color:#fff;border-radius:20px;padding:8px 16px;font-size:15px;text-align:center}
-.panel{background:var(--paper);border-radius:20px;padding:10px 12px;width:100%;display:grid;gap:4px}
-.kinds{display:flex;gap:6px}
-.kinds button{flex:1;padding:4px;background:#e3eff0;height:48px;display:grid;place-items:center}
-.kinds button[aria-pressed=true]{background:var(--sun)}
-.kinds canvas{width:36px;height:36px}
-label{display:grid;grid-template-columns:82px 1fr 56px;gap:8px;align-items:center;font-size:14px;font-weight:700}
-label output{text-align:right;font-variant-numeric:tabular-nums}
-input[type=range]{width:100%;height:36px;margin:0;accent-color:var(--deep)}
-.row{display:flex;gap:8px}.row button{flex:1;padding-inline:8px}
 
 dialog{border:0;border-radius:22px;padding:20px;width:min(92vw,440px);max-height:84vh;color:var(--ink);background:#fff}
 dialog::backdrop{background:rgba(6,50,59,.7)}
 dialog h2{margin:0 0 8px;font-size:26px;line-height:1.1}
 dialog p{margin:0 0 14px}
-#list{list-style:none;margin:0 0 14px;padding:0}
-#list li{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid #d3e2e4}
-#list canvas{width:40px;height:40px;flex:none}
-#list span{flex:1;font-size:15px}
-#linkbox{width:100%;font-size:16px;padding:10px;border:2px solid #b7ced1;border-radius:10px;margin-bottom:12px;user-select:text;-webkit-user-select:text}
 @media(prefers-reduced-motion:reduce){#score.pop{animation:none}}
-@media(max-height:480px){.bottom{max-width:none}.panel{grid-template-columns:1fr 1fr;gap:4px 16px}}
 </style>
 </head>
 <body>
@@ -71,7 +55,6 @@ dialog p{margin:0 0 14px}
     <h1>Caccia agli oggetti</h1>
     <p id="intro"></p>
     <button class="main" id="bPlay">Gioca</button>
-    <button id="bEdit">Nascondi gli oggetti</button>
     <button class="link" id="bDemo">Fai una prova senza GPS</button>
     <small>Gioca a piedi e guarda dove cammini: resta lontano da strade e pericoli.</small>
   </div>
@@ -85,20 +68,12 @@ dialog p{margin:0 0 14px}
   <div class="bottom">
     <div class="pill" id="toast" role="status" hidden></div>
     <div class="pill" id="hint"></div>
-    <div class="panel" id="editor" hidden>
-      <div class="kinds" id="kinds"></div>
-      <label for="rD">Distanza<input type="range" id="rD" min="0" max="40" step="1"><output id="oD"></output></label>
-      <label for="rS">Grandezza<input type="range" id="rS" min="0.3" max="5" step="0.1"><output id="oS"></output></label>
-      <label for="rH">Da terra<input type="range" id="rH" min="0" max="10" step="0.1"><output id="oH"></output></label>
-      <div class="row"><button class="quiet" id="bList">Elenco</button><button class="quiet" id="bShare">Condividi</button><button class="main" id="bAdd">Metti qui</button></div>
-    </div>
   </div>
 </div>
 
-<dialog id="dList"><h2>Oggetti nascosti</h2><ul id="list"></ul><div class="row"><button class="quiet danger" id="bClear">Elimina tutti</button><button class="main" data-close>Chiudi</button></div></dialog>
-<dialog id="dShare"><h2>Invita i giocatori</h2><p>Chi apre questo link trova gli stessi oggetti negli stessi posti. Il link contiene le posizioni.</p><input id="linkbox" readonly aria-label="Link della partita"><div class="row"><button class="quiet" data-close>Chiudi</button><button class="main" id="bSend">Invia il link</button></div></dialog>
 <dialog id="dAsk"><h2 id="askT"></h2><p id="askP"></p><div class="row"><button class="quiet" id="askNo"></button><button class="main" id="askYes"></button></div></dialog>
 
+<script src="figure.js"></script>
 <script>
 "use strict";
 {
@@ -107,30 +82,34 @@ const RAD = Math.PI / 180;
 const EYE = 1.5;        // altezza del telefono da terra, in metri
 const RANGE = 60;       // oltre questa distanza (m) l'oggetto non si vede
 const FOV = 66;         // campo visivo tipico della fotocamera sul lato lungo, in gradi
-const KINDS = ["Stella", "Gemma", "Moneta", "Fantasma", "Fungo"];
 const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
 
 /* ---------- dati salvati ---------- */
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-const newId = () => Math.random().toString(36).slice(2, 8);
-let game = load("caccia.partita", null) || { id: newId(), items: [] };
+let game = load("caccia.partita", null) || { id: "", items: [] };   // ultima copia scaricata
 let found = load("caccia.trovati." + game.id, []);   // id nell'ordine in cui sono stati presi
-const saveGame = () => { if (!demo) save("caccia.partita", game); };
 const saveFound = () => { if (!demo) save("caccia.trovati." + game.id, found); };
 
-function encode(g) {
-  const a = [g.id, g.items.map(o => [o.id, o.k, Math.round(o.lat * 1e6), Math.round(o.lon * 1e6), Math.round(o.h * 10), Math.round(o.s * 10)])];
-  return btoa(JSON.stringify(a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function check(g) {   // accetta solo dati ben formati
+  const ok = s => typeof s === "string" && /^[a-z0-9]{1,12}$/.test(s), num = (v, a, b) => typeof v === "number" && v >= a && v <= b;
+  if (!g || !ok(g.id) || !Array.isArray(g.items) || g.items.length > 1000) return null;
+  return g.items.every(o => o && ok(o.id) && KINDS[o.k] && num(o.lat, -90, 90) && num(o.lon, -180, 180) && num(o.h, 0, 100) && num(o.s, 0.1, 50)) ? { id: g.id, items: g.items } : null;
 }
-function decode(t) {
+let netState = "wait";   // wait, ok, none (nessuna partita pubblicata), off (senza rete)
+async function download() {
+  let g = null;
   try {
-    const [id, items] = JSON.parse(atob(t.replace(/-/g, "+").replace(/_/g, "/")));
-    const ok = s => typeof s === "string" && /^[a-z0-9]{1,12}$/.test(s);
-    if (!ok(id) || !Array.isArray(items) || items.length > 500) return null;
-    const out = items.map(([i, k, la, lo, h, s]) => ({ id: i, k, lat: la / 1e6, lon: lo / 1e6, h: h / 10, s: s / 10 }));
-    return out.every(o => ok(o.id) && KINDS[o.k] && Math.abs(o.lat) <= 90 && Math.abs(o.lon) <= 180 && o.h >= 0 && o.h <= 100 && o.s > 0 && o.s <= 50) ? { id, items: out } : null;
-  } catch { return null; }
+    const q = await fetch("oggetti.json?t=" + Date.now(), { cache: "no-store" });
+    if (q.status === 404) netState = "none";
+    else { g = check(await q.json()); netState = g ? "ok" : "off"; }
+  } catch { netState = "off"; }
+  if (g) {
+    save("caccia.partita", g);
+    const f = load("caccia.trovati." + g.id, []);
+    if (demo) backup = { game: g, found: f }; else { game = g; found = f; }
+  }
+  refresh();
 }
 
 /* ---------- stato ---------- */
@@ -141,7 +120,6 @@ let cur = null;                     // gli stessi, ammorbiditi
 let iosYaw = null, manualYaw = 0;   // correzioni della bussola
 let absolute = false, gpsErr = "";
 let demoYaw = 0, demoPitch = -4;
-let draft = Object.assign({ k: 0, d: 6, s: 1, h: 0.5 }, load("caccia.pennello", {}));
 let bursts = [], watchId = null, backup = null, wake = null, audio = null;
 
 /* ---------- geometria ---------- */
@@ -219,55 +197,6 @@ function focal() {
   if (camOn && v.videoWidth) long = Math.max(v.videoWidth, v.videoHeight) * Math.max(W / v.videoWidth, H / v.videoHeight);
   foc = long / 2 / Math.tan(FOV / 2 * RAD);
 }
-const shape = (c, pts) => { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); };
-const fill = (c, col) => { c.fillStyle = col; c.fill(); };
-function eyes(c, y, dx, r) {
-  for (const s of [-1, 1]) {
-    c.beginPath(); c.ellipse(s * dx, y, r, r * 1.35, 0, 0, 7); fill(c, "#06323b");
-    c.beginPath(); c.arc(s * dx - r * .25, y - r * .5, r * .35, 0, 7); fill(c, "#fff");
-  }
-}
-// ogni figura sta in un quadrato largo 1, centrato in 0,0
-const SPRITES = [
-  c => { // stella
-    const p = []; for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? .25 : .47; p.push([Math.cos(a) * r, Math.sin(a) * r + .03]); }
-    c.lineJoin = "round"; c.lineWidth = .08; shape(c, p); c.strokeStyle = "#ffc21a"; c.stroke(); fill(c, "#ffc21a");
-    c.save(); c.clip(); c.beginPath(); c.rect(.06, -.6, .6, 1.2); fill(c, "#f39a12"); c.restore();
-    eyes(c, .02, .1, .04); c.beginPath(); c.arc(0, .1, .06, .2, Math.PI - .2); c.lineWidth = .025; c.strokeStyle = "#06323b"; c.stroke();
-  },
-  c => { // gemma
-    shape(c, [[-.46, -.14], [-.25, -.4], [.25, -.4], [.46, -.14], [0, .46]]); fill(c, "#e4325f");
-    shape(c, [[-.46, -.14], [-.2, -.14], [0, .46]]); fill(c, "#ff6d8f");
-    shape(c, [[.46, -.14], [.2, -.14], [0, .46]]); fill(c, "#ad1a45");
-    shape(c, [[-.46, -.14], [-.25, -.4], [-.2, -.14]]); fill(c, "#ffc0cf");
-    shape(c, [[-.2, -.14], [0, -.4], [.2, -.14]]); fill(c, "#ff8fab");
-    shape(c, [[.46, -.14], [.25, -.4], [.2, -.14]]); fill(c, "#d0264f");
-  },
-  c => { // moneta
-    c.beginPath(); c.arc(.04, 0, .44, 0, 7); fill(c, "#b9700a");
-    c.beginPath(); c.arc(-.02, 0, .44, 0, 7); fill(c, "#ffcb2e");
-    c.beginPath(); c.arc(-.02, 0, .33, 0, 7); fill(c, "#f0a51a");
-    c.beginPath(); c.arc(-.02, .02, .31, 0, 7); fill(c, "#ffd95c");
-    c.fillStyle = "#b9700a"; c.fillRect(-.07, -.19, .1, .4);
-    c.beginPath(); c.arc(-.02, 0, .39, 3.5, 4.4); c.lineWidth = .035; c.strokeStyle = "#fff4c2"; c.stroke();
-  },
-  c => { // fantasma
-    const body = () => { c.beginPath(); c.moveTo(-.36, .44); c.lineTo(-.36, -.08); c.bezierCurveTo(-.36, -.6, .36, -.6, .36, -.08); c.lineTo(.36, .44); c.quadraticCurveTo(.24, .28, .12, .42); c.quadraticCurveTo(0, .28, -.12, .42); c.quadraticCurveTo(-.24, .28, -.36, .44); };
-    body(); fill(c, "#fff"); c.save(); c.clip(); c.beginPath(); c.ellipse(.36, .1, .22, .7, 0, 0, 7); fill(c, "#bfe0ea"); c.restore();
-    eyes(c, -.12, .13, .055); c.beginPath(); c.ellipse(0, .06, .05, .07, 0, 0, 7); fill(c, "#d8344a");
-  },
-  c => { // fungo
-    c.beginPath(); c.roundRect ? c.roundRect(-.19, -.05, .38, .5, .14) : c.rect(-.19, -.05, .38, .5); fill(c, "#fff0d2");
-    c.save(); c.clip(); c.fillStyle = "#e5c690"; c.fillRect(.07, -.1, .2, .6); c.restore();
-    c.beginPath(); c.moveTo(-.48, .06); c.bezierCurveTo(-.46, -.62, .46, -.62, .48, .06); c.quadraticCurveTo(0, .2, -.48, .06); fill(c, "#e23b2e");
-    c.save(); c.clip(); c.beginPath(); c.ellipse(.42, -.02, .2, .5, 0, 0, 7); fill(c, "#b4231c");
-    for (const [x, y, r] of [[-.05, -.27, .1], [-.32, -.08, .08], [.21, -.1, .085]]) { c.beginPath(); c.arc(x, y, r, 0, 7); fill(c, "#fff"); }
-    c.restore(); eyes(c, .23, .075, .03);
-  }
-];
-function sprite(c, k, x, y, size, alpha = 1) { c.save(); c.globalAlpha = alpha; c.translate(x, y); c.scale(size, size); SPRITES[k](c); c.restore(); }
-function icon(k) { const c = document.createElement("canvas"); c.width = c.height = 96; sprite(c.getContext("2d"), k, 48, 48, 92); return c; }
-
 function project(e, n, up) {
   const v = [e, n, up], z = dot(v, cur.f);
   return z < 0.3 ? null : { x: W / 2 + foc * dot(v, cur.r) / z, y: H / 2 - foc * dot(v, cur.u) / z, z };
@@ -279,18 +208,18 @@ function place(o, l = toLocal(o)) {
   const p = project(e, n, o.h + o.s / 2 - EYE);
   return { o, dist, p, g: project(e, n, -EYE), size: p ? foc * o.s / p.z : 0, bear: Math.atan2(e, n) };
 }
-function drawItem(it, t, ghost) {
-  const { o, p, g, dist } = it, size = Math.max(it.size, 18), rank = ghost ? -1 : found.indexOf(o.id);
+function drawItem(it, t) {
+  const { o, p, g, dist } = it, size = Math.max(it.size, 18), rank = found.indexOf(o.id);
   if (g) { cx.beginPath(); cx.ellipse(g.x, g.y, size * .36, size * .09, 0, 0, 7); fill(cx, "rgba(3,25,30,.38)"); }
-  const y = p.y + (calm || ghost ? 0 : Math.sin(t / 500 + o.lat * 1e6) * size * .03);
+  const y = p.y + (calm ? 0 : Math.sin(t / 500 + o.lat * 1e6) * size * .03);
   if (rank >= 0) { cx.beginPath(); cx.arc(p.x, y, size * .62, 0, 7); fill(cx, "rgba(31,163,91,.42)"); cx.lineWidth = Math.max(4, size * .05); cx.strokeStyle = "#1fa35b"; cx.stroke(); }
-  sprite(cx, o.k, p.x, y, size, ghost ? .7 : 1);
+  sprite(cx, o.k, p.x, y, size);
   if (rank >= 0) {
     const r = Math.max(13, size * .17), bx = p.x + size * .44, by = y - size * .44;
     cx.beginPath(); cx.arc(bx, by, r, 0, 7); fill(cx, "#1fa35b"); cx.lineWidth = r * .16; cx.strokeStyle = "#fff"; cx.stroke();
     cx.beginPath(); cx.moveTo(bx - r * .45, by); cx.lineTo(bx - r * .1, by + r * .36); cx.lineTo(bx + r * .48, by - r * .36); cx.lineWidth = r * .24; cx.lineCap = cx.lineJoin = "round"; cx.stroke();
   }
-  const txt = ghost ? "Anteprima" : rank >= 0 ? "Preso" : Math.round(dist) + " m";
+  const txt = rank >= 0 ? "Preso" : Math.round(dist) + " m";
   cx.font = "700 14px system-ui,sans-serif"; cx.textAlign = "center";
   const w = cx.measureText(txt).width + 16, ty = y + size * .62 + 14;
   cx.fillStyle = rank >= 0 ? "#157a43" : "rgba(6,50,59,.86)"; cx.fillRect(p.x - w / 2, ty - 11, w, 22);
@@ -320,7 +249,6 @@ function radar() {
 }
 
 let shown = [];
-function draftSpot() { const h = heading(); return { e: Math.sin(h) * draft.d, n: Math.cos(h) * draft.d }; }
 function frame(t) {
   requestAnimationFrame(frame);
   focal(); cx.clearRect(0, 0, W, H);
@@ -339,7 +267,6 @@ function frame(t) {
   if (pos && cur) {
     shown = game.items.map(o => place(o)).filter(i => i.p && i.dist <= RANGE).sort((a, b) => b.p.z - a.p.z);
     shown.forEach(i => drawItem(i, t));
-    if (mode === "edit" && draft.d > 0) { const i = place(draft, draftSpot()); if (i.p) drawItem(i, t, true); }
     radar();
   }
   bursts = bursts.filter(b => t - b.t < 700);
@@ -357,8 +284,7 @@ function hintText() {
     if (!pos) return "Cerco la tua posizione…";
     if (!raw) return "Bussola non disponibile su questo dispositivo";
   }
-  if (mode === "edit") return demo ? "Trascina per guardarti intorno" : `GPS preciso a circa ${Math.round(pos.acc)} m`;
-  if (!game.items.length) return "Non ci sono oggetti: esci e nascondine qualcuno";
+  if (!game.items.length) return "Non ci sono ancora oggetti da cercare";
   const left = game.items.filter(o => !found.includes(o.id)).map(o => place(o)).sort((a, b) => a.dist - b.dist)[0];
   if (!left) return "Li hai presi tutti!";
   if (shown.some(i => !found.includes(i.o.id) && inScreen(i))) return "Eccolo! Toccalo per prenderlo";
@@ -368,22 +294,17 @@ function hintText() {
 const inScreen = i => i.p.x > 0 && i.p.x < W && i.p.y > 0 && i.p.y < H;
 let toastT;
 function toast(s) { $("toast").textContent = s; $("toast").hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $("toast").hidden = true, 2600); }
-const m = v => String(v).replace(".", ",") + " m";
 function refresh() {
   const n = game.items.length, f = game.items.filter(o => found.includes(o.id)).length;
-  $("pts").textContent = mode === "edit" ? n : f;
-  $("tot").textContent = mode === "edit" ? "oggetti" : `su ${n}`;
-  $("oD").textContent = draft.d ? m(draft.d) : "qui"; $("oS").textContent = m(draft.s); $("oH").textContent = m(draft.h);
-  $("rD").value = draft.d; $("rS").value = draft.s; $("rH").value = draft.h;
-  [...$("kinds").children].forEach((b, i) => b.setAttribute("aria-pressed", i === draft.k));
-  $("intro").textContent = !n ? "Nascondi oggetti virtuali in posti veri. Chi li inquadra col telefono e li tocca fa un punto." : `In questa partita: ${n} oggett${n === 1 ? "o" : "i"}, ${f} pres${f === 1 ? "o" : "i"}. Inquadrali e toccali per fare punti.`;
-  $("bPlay").disabled = !n; $("bPlay").className = n ? "main" : ""; $("bEdit").className = n ? "" : "main";
+  $("pts").textContent = f;
+  $("tot").textContent = `su ${n}`;
+  $("intro").textContent = !n ? (netState === "wait" ? "Scarico gli oggetti da cercare…" : netState === "off" ? "Non riesco a scaricare gli oggetti: controlla la connessione." : "Non ci sono ancora oggetti da cercare. Torna più tardi.") : `In questa partita: ${n} oggett${n === 1 ? "o" : "i"}, ${f} pres${f === 1 ? "o" : "i"}. Inquadrali e toccali per fare punti.`;
+  $("bPlay").disabled = !n;
 }
-setInterval(() => { if (mode !== "home") { const s = (cur && pos) || !demo ? safeHint() : ""; if ($("hint").textContent !== s) $("hint").textContent = s; $("bAdd").disabled = !(pos && cur); } }, 250);
+setInterval(() => { if (mode !== "home") { const s = (cur && pos) || !demo ? safeHint() : ""; if ($("hint").textContent !== s) $("hint").textContent = s; } }, 250);
 function safeHint() { return pos && raw && !cur ? "Un attimo…" : hintText(); }
 
 /* ---------- finestre ---------- */
-document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
 function ask(title, text, yes, no) {
   $("askT").textContent = title; $("askP").textContent = text; $("askYes").textContent = yes; $("askNo").textContent = no;
   return new Promise(r => {
@@ -410,7 +331,7 @@ async function startSensors() {
 }
 function keepAwake() { navigator.wakeLock?.request("screen").then(w => wake = w).catch(() => {}); }
 function enter(which) {
-  mode = which; $("home").hidden = true; $("hud").hidden = false; $("editor").hidden = which !== "edit"; $("hint").textContent = ""; refresh();
+  mode = which; $("home").hidden = true; $("hud").hidden = false; $("hint").textContent = ""; refresh();
   try { audio ??= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
   if (!demo) startSensors();
 }
@@ -424,8 +345,7 @@ function leave() {
   if (demo) { demo = false; ({ game, found } = backup); }
   refresh();
 }
-$("bPlay").onclick = () => enter("play");
-$("bEdit").onclick = () => enter("edit");
+$("bPlay").onclick = () => { enter("play"); download(); };
 $("bBack").onclick = leave;
 $("bDemo").onclick = () => {
   backup = { game, found }; demo = true; demoYaw = 0; demoPitch = -4;
@@ -471,53 +391,11 @@ addEventListener("keydown", e => {   // solo per la prova al computer
   if (r) demoYaw += r; if (s && cur) Object.assign(pos, toGeo(Math.sin(heading()) * s, Math.cos(heading()) * s));
 });
 
-/* ---------- editor ---------- */
-KINDS.forEach((n, i) => { const b = document.createElement("button"); b.append(icon(i)); b.setAttribute("aria-label", n); b.onclick = () => { draft.k = i; save("caccia.pennello", draft); refresh(); }; $("kinds").append(b); });
-for (const [id, k] of [["rD", "d"], ["rS", "s"], ["rH", "h"]]) $(id).oninput = e => { draft[k] = +e.target.value; save("caccia.pennello", draft); refresh(); };
-$("bAdd").onclick = () => {
-  if (!pos || !cur) return;
-  const s = draftSpot(); game.items.push({ id: newId(), k: draft.k, ...toGeo(s.e, s.n), h: draft.h, s: draft.s });
-  saveGame(); refresh(); toast(KINDS[draft.k] + ": posizione fissata"); navigator.vibrate?.(30);
-};
-function drawList() {
-  $("list").replaceChildren(...game.items.map(o => {
-    const li = document.createElement("li"), sp = document.createElement("span"), b = document.createElement("button");
-    sp.textContent = `${KINDS[o.k]}, grande ${m(o.s)}` + (pos ? `, a ${Math.round(place2(o))} m da te` : "");
-    b.textContent = "Elimina"; b.className = "quiet danger"; b.onclick = () => { game.items = game.items.filter(x => x !== o); found = found.filter(x => x !== o.id); saveGame(); saveFound(); refresh(); drawList(); };
-    li.append(icon(o.k), sp, b); return li;
-  }));
-  if (!game.items.length) $("list").textContent = "Ancora nessun oggetto.";
-  $("bClear").disabled = !game.items.length;
-}
-const place2 = o => { const l = toLocal(o); return Math.hypot(l.e, l.n); };
-$("bList").onclick = () => { drawList(); $("dList").showModal(); };
-$("bClear").onclick = async () => {
-  $("dList").close();
-  if (await ask("Eliminare tutti gli oggetti?", "Non si può annullare. Il punteggio riparte da zero.", "Elimina tutti", "Annulla")) { game = { id: newId(), items: [] }; found = []; saveGame(); refresh(); }
-};
-$("bShare").onclick = () => {
-  if (!game.items.length) return toast("Prima nascondi almeno un oggetto");
-  $("linkbox").value = location.href.split("#")[0] + "#g=" + encode(game); $("dShare").showModal();
-};
-$("bSend").onclick = async () => {
-  const url = $("linkbox").value;
-  if (navigator.share) { try { await navigator.share({ title: "Caccia agli oggetti", url }); $("dShare").close(); return; } catch (e) { if (e.name === "AbortError") return; } }
-  try { await navigator.clipboard.writeText(url); $("bSend").textContent = "Link copiato"; } catch { $("linkbox").select(); document.execCommand("copy"); $("bSend").textContent = "Link copiato"; }
-  setTimeout(() => $("bSend").textContent = "Invia il link", 2000);
-};
-
-/* ---------- partita ricevuta con un link ---------- */
-async function readLink() {
-  if (!location.hash.startsWith("#g=")) return;
-  const g = decode(location.hash.slice(3)); history.replaceState(null, "", location.pathname + location.search);
-  if (!g) { await ask("Link non valido", "Fatti mandare di nuovo il link della partita.", "Ho capito", "Chiudi"); return; }
-  if (mode !== "home") leave();
-  if (game.items.length && encode(game) !== encode(g) && !await ask("Aprire la nuova partita?", `Contiene ${g.items.length} oggetti e sostituisce quella salvata su questo telefono.`, "Apri", "Tieni la mia")) return;
-  game = g; found = load("caccia.trovati." + g.id, []); saveGame(); refresh();
-}
-addEventListener("hashchange", readLink);
+// le posizioni si riscaricano ogni minuto e quando si torna sulla pagina
+setInterval(() => { if (!document.hidden) download(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) download(); });
 addEventListener("resize", resize);
-resize(); refresh(); readLink(); requestAnimationFrame(frame);
+resize(); refresh(); download(); requestAnimationFrame(frame);
 }
 </script>
 </body>
