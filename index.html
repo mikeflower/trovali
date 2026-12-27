@@ -32,6 +32,8 @@ button:disabled{opacity:.5}
 #hud{position:fixed;inset:0;pointer-events:none;padding:calc(12px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));display:flex;flex-direction:column;justify-content:space-between}
 #hud button{pointer-events:auto}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.left{display:grid;gap:8px;justify-items:start}
+.left button{padding-inline:14px}
 #score{background:var(--sun);border-radius:16px;padding:6px 16px;text-align:center;font-weight:700;font-size:14px;line-height:1.2}
 #score b{display:block;font-size:34px;line-height:1.05;font-variant-numeric:tabular-nums}
 #score.pop{animation:pop .4s}
@@ -55,6 +57,7 @@ dialog p{margin:0 0 14px}
     <h1>Caccia agli oggetti</h1>
     <p id="intro"></p>
     <button class="main" id="bPlay">Gioca</button>
+    <button id="bNew">Cerca nuovi oggetti</button>
     <button class="link" id="bDemo">Fai una prova senza GPS</button>
     <small>Gioca a piedi e guarda dove cammini: resta lontano da strade e pericoli.</small>
   </div>
@@ -62,7 +65,7 @@ dialog p{margin:0 0 14px}
 
 <div id="hud" hidden>
   <div class="top">
-    <button id="bBack">Esci</button>
+    <div class="left"><button id="bBack">Esci</button><button id="bNow" aria-label="Cerca nuovi oggetti">Aggiorna</button></div>
     <div id="score" aria-live="polite"><b id="pts">0</b><span id="tot"></span></div>
   </div>
   <div class="bottom">
@@ -94,16 +97,27 @@ const saveFound = () => { if (!demo) save("caccia.trovati." + game.id, found); }
 function check(g) {   // accetta solo dati ben formati
   const ok = s => typeof s === "string" && /^[a-z0-9]{1,12}$/.test(s), num = (v, a, b) => typeof v === "number" && v >= a && v <= b;
   if (!g || !ok(g.id) || !Array.isArray(g.items) || g.items.length > 1000) return null;
-  return g.items.every(o => o && ok(o.id) && KINDS[o.k] && num(o.lat, -90, 90) && num(o.lon, -180, 180) && num(o.h, 0, 100) && num(o.s, 0.1, 50)) ? { id: g.id, items: g.items } : null;
+  return g.items.every(o => o && ok(o.id) && KINDS[o.k] && num(o.lat, -90, 90) && num(o.lon, -180, 180) && num(o.h, 0, 100) && num(o.s, 0.1, 50)) ? { id: g.id, v: num(g.v, 0, 1e15) ? g.v : 0, items: g.items } : null;
 }
 let netState = "wait";   // wait, ok, none (nessuna partita pubblicata), off (senza rete)
-async function download() {
+// Il sito può servire una copia vecchia di qualche minuto; GitHub dà subito quella appena pubblicata,
+// ma accetta poche richieste all'ora: si usa solo per il tasto.
+const LIVE = "https://api.github.com/repos/mikeflower/trovali/contents/oggetti.json?ref=main";
+async function read(url, opt) {
+  const q = await fetch(url, { cache: "no-store", ...opt });
+  if (q.status === 404) return null;
+  const g = q.ok && check(await q.json());
+  if (!g) throw new Error("Risposta non valida");
+  return g;
+}
+async function download(now) {
   let g = null;
+  const site = () => read("oggetti.json?t=" + Date.now());
   try {
-    const q = await fetch("oggetti.json?t=" + Date.now(), { cache: "no-store" });
-    if (q.status === 404) netState = "none";
-    else { g = check(await q.json()); netState = g ? "ok" : "off"; }
+    g = await (now === true ? read(LIVE, { headers: { Accept: "application/vnd.github.raw+json" } }).catch(site) : site());
+    netState = g ? "ok" : "none";
   } catch { netState = "off"; }
+  if (g && g.v < (load("caccia.partita", null)?.v || 0)) g = null;   // copia superata: si tiene quella che c'è
   if (g) {
     save("caccia.partita", g);
     const f = load("caccia.trovati." + g.id, []);
@@ -331,7 +345,7 @@ async function startSensors() {
 }
 function keepAwake() { navigator.wakeLock?.request("screen").then(w => wake = w).catch(() => {}); }
 function enter(which) {
-  mode = which; $("home").hidden = true; $("hud").hidden = false; $("hint").textContent = ""; refresh();
+  mode = which; $("home").hidden = true; $("hud").hidden = false; $("bNow").hidden = demo; $("hint").textContent = ""; refresh();
   try { audio ??= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
   if (!demo) startSensors();
 }
@@ -391,6 +405,17 @@ addEventListener("keydown", e => {   // solo per la prova al computer
   if (r) demoYaw += r; if (s && cur) Object.assign(pos, toGeo(Math.sin(heading()) * s, Math.cos(heading()) * s));
 });
 
+// tasto per ricevere subito gli oggetti nuovi
+async function updateNow() {
+  const old = game, b = [$("bNew"), $("bNow")];
+  b.forEach(x => x.disabled = true); $("bNew").textContent = "Controllo…";
+  await download(true);
+  const n = game.items.filter(o => !old.items.some(x => x.id === o.id)).length;
+  const msg = netState === "off" ? "Connessione assente, riprova" : netState === "none" ? "Ancora nessun oggetto" : n === 1 ? "1 oggetto nuovo!" : n ? n + " oggetti nuovi!" : JSON.stringify(old.items) !== JSON.stringify(game.items) || old.id !== game.id ? "Oggetti aggiornati" : "Nessuna novità";
+  $("bNew").textContent = msg; if (mode !== "home") toast(msg);
+  setTimeout(() => { $("bNew").textContent = "Cerca nuovi oggetti"; b.forEach(x => x.disabled = false); }, 2500);
+}
+$("bNew").onclick = $("bNow").onclick = updateNow;
 // le posizioni si riscaricano ogni ora e quando si torna sulla pagina
 setInterval(() => { if (!document.hidden) download(); }, 60 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) download(); });
