@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Caccia agli oggetti</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0b4f5c">
+<style>
+:root{--ink:#06323b;--deep:#0b4f5c;--paper:#fff;--sun:#ffd23f;--ok:#1fa35b;--red:#d8344a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:var(--deep);color:var(--ink);font:17px/1.4 ui-rounded,"Nunito","Segoe UI",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+[hidden]{display:none!important}
+#cam,#view{position:fixed;inset:0;width:100%;height:100%}
+#cam{object-fit:cover}
+#view{touch-action:none}
+button{font:inherit;font-weight:700;min-height:48px;padding:10px 18px;border:0;border-radius:14px;background:var(--paper);color:var(--ink);cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button:disabled{opacity:.5}
+.main{background:var(--sun)}
+.quiet{background:#e3eff0}
+.danger{color:var(--red)}
+
+/* schermata iniziale */
+#home{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;overflow:auto;padding:20px max(20px,env(safe-area-inset-left)) calc(20px + env(safe-area-inset-bottom))}
+#home>div{width:100%;max-width:440px;margin:0 auto;color:#fff;display:grid;gap:10px}
+#home h1{font-size:clamp(38px,11vw,52px);line-height:1.02;margin:0;font-weight:800}
+#home p{margin:0 0 6px}
+#home .link{background:none;color:#fff;text-decoration:underline}
+#home small{font-size:14px}
+
+/* barra di gioco */
+#hud{position:fixed;inset:0;pointer-events:none;padding:calc(12px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));display:flex;flex-direction:column;justify-content:space-between}
+#hud button,#hud .panel{pointer-events:auto}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+#score{background:var(--sun);border-radius:16px;padding:6px 16px;text-align:center;font-weight:700;font-size:14px;line-height:1.2}
+#score b{display:block;font-size:34px;line-height:1.05;font-variant-numeric:tabular-nums}
+#score.pop{animation:pop .4s}
+@keyframes pop{40%{transform:scale(1.25)}}
+.bottom{display:grid;gap:10px;justify-items:center;width:100%;max-width:480px;margin:0 auto}
+.pill{background:rgba(6,50,59,.86);color:#fff;border-radius:20px;padding:8px 16px;font-size:15px;text-align:center}
+.panel{background:var(--paper);border-radius:20px;padding:10px 12px;width:100%;display:grid;gap:4px}
+.kinds{display:flex;gap:6px}
+.kinds button{flex:1;padding:4px;background:#e3eff0;height:48px;display:grid;place-items:center}
+.kinds button[aria-pressed=true]{background:var(--sun)}
+.kinds canvas{width:36px;height:36px}
+label{display:grid;grid-template-columns:82px 1fr 56px;gap:8px;align-items:center;font-size:14px;font-weight:700}
+label output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:36px;margin:0;accent-color:var(--deep)}
+.row{display:flex;gap:8px}.row button{flex:1;padding-inline:8px}
+
+dialog{border:0;border-radius:22px;padding:20px;width:min(92vw,440px);max-height:84vh;color:var(--ink);background:#fff}
+dialog::backdrop{background:rgba(6,50,59,.7)}
+dialog h2{margin:0 0 8px;font-size:26px;line-height:1.1}
+dialog p{margin:0 0 14px}
+#list{list-style:none;margin:0 0 14px;padding:0}
+#list li{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid #d3e2e4}
+#list canvas{width:40px;height:40px;flex:none}
+#list span{flex:1;font-size:15px}
+#linkbox{width:100%;font-size:16px;padding:10px;border:2px solid #b7ced1;border-radius:10px;margin-bottom:12px;user-select:text;-webkit-user-select:text}
+@media(prefers-reduced-motion:reduce){#score.pop{animation:none}}
+@media(max-height:480px){.bottom{max-width:none}.panel{grid-template-columns:1fr 1fr;gap:4px 16px}}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay hidden></video>
+<canvas id="view" aria-label="Vista di gioco"></canvas>
+
+<main id="home">
+  <div>
+    <h1>Caccia agli oggetti</h1>
+    <p id="intro"></p>
+    <button class="main" id="bPlay">Gioca</button>
+    <button id="bEdit">Nascondi gli oggetti</button>
+    <button class="link" id="bDemo">Fai una prova senza GPS</button>
+    <small>Gioca a piedi e guarda dove cammini: resta lontano da strade e pericoli.</small>
+  </div>
+</main>
+
+<div id="hud" hidden>
+  <div class="top">
+    <button id="bBack">Esci</button>
+    <div id="score" aria-live="polite"><b id="pts">0</b><span id="tot"></span></div>
+  </div>
+  <div class="bottom">
+    <div class="pill" id="toast" role="status" hidden></div>
+    <div class="pill" id="hint"></div>
+    <div class="panel" id="editor" hidden>
+      <div class="kinds" id="kinds"></div>
+      <label for="rD">Distanza<input type="range" id="rD" min="0" max="40" step="1"><output id="oD"></output></label>
+      <label for="rS">Grandezza<input type="range" id="rS" min="0.3" max="5" step="0.1"><output id="oS"></output></label>
+      <label for="rH">Da terra<input type="range" id="rH" min="0" max="10" step="0.1"><output id="oH"></output></label>
+      <div class="row"><button class="quiet" id="bList">Elenco</button><button class="quiet" id="bShare">Condividi</button><button class="main" id="bAdd">Metti qui</button></div>
+    </div>
+  </div>
+</div>
+
+<dialog id="dList"><h2>Oggetti nascosti</h2><ul id="list"></ul><div class="row"><button class="quiet danger" id="bClear">Elimina tutti</button><button class="main" data-close>Chiudi</button></div></dialog>
+<dialog id="dShare"><h2>Invita i giocatori</h2><p>Chi apre questo link trova gli stessi oggetti negli stessi posti. Il link contiene le posizioni.</p><input id="linkbox" readonly aria-label="Link della partita"><div class="row"><button class="quiet" data-close>Chiudi</button><button class="main" id="bSend">Invia il link</button></div></dialog>
+<dialog id="dAsk"><h2 id="askT"></h2><p id="askP"></p><div class="row"><button class="quiet" id="askNo"></button><button class="main" id="askYes"></button></div></dialog>
+
+<script>
+"use strict";
+{
+const $ = id => document.getElementById(id);
+const RAD = Math.PI / 180;
+const EYE = 1.5;        // altezza del telefono da terra, in metri
+const RANGE = 60;       // oltre questa distanza (m) l'oggetto non si vede
+const FOV = 66;         // campo visivo tipico della fotocamera sul lato lungo, in gradi
+const KINDS = ["Stella", "Gemma", "Moneta", "Fantasma", "Fungo"];
+const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
+
+/* ---------- dati salvati ---------- */
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const newId = () => Math.random().toString(36).slice(2, 8);
+let game = load("caccia.partita", null) || { id: newId(), items: [] };
+let found = load("caccia.trovati." + game.id, []);   // id nell'ordine in cui sono stati presi
+const saveGame = () => { if (!demo) save("caccia.partita", game); };
+const saveFound = () => { if (!demo) save("caccia.trovati." + game.id, found); };
+
+function encode(g) {
+  const a = [g.id, g.items.map(o => [o.id, o.k, Math.round(o.lat * 1e6), Math.round(o.lon * 1e6), Math.round(o.h * 10), Math.round(o.s * 10)])];
+  return btoa(JSON.stringify(a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function decode(t) {
+  try {
+    const [id, items] = JSON.parse(atob(t.replace(/-/g, "+").replace(/_/g, "/")));
+    const ok = s => typeof s === "string" && /^[a-z0-9]{1,12}$/.test(s);
+    if (!ok(id) || !Array.isArray(items) || items.length > 500) return null;
+    const out = items.map(([i, k, la, lo, h, s]) => ({ id: i, k, lat: la / 1e6, lon: lo / 1e6, h: h / 10, s: s / 10 }));
+    return out.every(o => ok(o.id) && KINDS[o.k] && Math.abs(o.lat) <= 90 && Math.abs(o.lon) <= 180 && o.h >= 0 && o.h <= 100 && o.s > 0 && o.s <= 50) ? { id, items: out } : null;
+  } catch { return null; }
+}
+
+/* ---------- stato ---------- */
+let mode = "home", demo = false, camOn = false;
+let pos = null;                     // {lat, lon, v, acc, t}
+let raw = null;                     // vettori del telefono: destra, alto, avanti
+let cur = null;                     // gli stessi, ammorbiditi
+let iosYaw = null, manualYaw = 0;   // correzioni della bussola
+let absolute = false, gpsErr = "";
+let demoYaw = 0, demoPitch = -4;
+let draft = Object.assign({ k: 0, d: 6, s: 1, h: 0.5 }, load("caccia.pennello", {}));
+let bursts = [], watchId = null, backup = null, wake = null, audio = null;
+
+/* ---------- geometria ---------- */
+const toLocal = o => ({ e: (o.lon - pos.lon) * 111320 * Math.cos(pos.lat * RAD), n: (o.lat - pos.lat) * 110574 });
+const toGeo = (e, n) => ({ lat: pos.lat + n / 110574, lon: pos.lon + e / (111320 * Math.cos(pos.lat * RAD)) });
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const yawed = (v, y) => { const c = Math.cos(y * RAD), s = Math.sin(y * RAD); return [v[0] * c + v[1] * s, v[1] * c - v[0] * s, v[2]]; };
+const wrap = a => ((a + 540) % 360 + 360) % 360 - 180;
+
+function phoneAxes(al, be, ga) {
+  const cA = Math.cos(al * RAD), sA = Math.sin(al * RAD), cB = Math.cos(be * RAD), sB = Math.sin(be * RAD), cG = Math.cos(ga * RAD), sG = Math.sin(ga * RAD);
+  const X = [cA * cG - sA * sB * sG, cG * sA + cA * sB * sG, -cB * sG];
+  const Y = [-cB * sA, cA * cB, sB];
+  const F = [-(cG * sA * sB + cA * sG), -(sA * sG - cA * cG * sB), -(cB * cG)];
+  const a = (screen.orientation?.angle ?? window.orientation ?? 0) * RAD, c = Math.cos(a), s = Math.sin(a);
+  return { r: X.map((x, i) => c * x - s * Y[i]), u: X.map((x, i) => s * x + c * Y[i]), f: F };
+}
+function onOrient(ev) {
+  if (ev.alpha == null || demo) return;
+  const isAbs = ev.type === "deviceorientationabsolute" || ev.absolute === true;
+  const ios = typeof ev.webkitCompassHeading === "number" && ev.webkitCompassHeading >= 0;
+  if (absolute && !isAbs && !ios) return;           // la bussola vera ha la precedenza
+  if (isAbs || ios) absolute = true;
+  if (ios) {
+    // iPhone: alpha non parte da nord. La bussola è attendibile col telefono non verticale.
+    const target = wrap(ev.alpha - (360 - ev.webkitCompassHeading));
+    if (iosYaw === null) iosYaw = target;
+    else if (ev.beta > 0 && ev.beta < 75 && Math.abs(ev.gamma) < 40) iosYaw = wrap(iosYaw + wrap(target - iosYaw) * 0.06);
+  }
+  raw = phoneAxes(ev.alpha, ev.beta, ev.gamma);
+}
+function updateView() {
+  let t;
+  if (demo) {
+    const y = demoYaw * RAD, p = demoPitch * RAD;
+    t = { r: [Math.cos(y), -Math.sin(y), 0], u: [-Math.sin(y) * Math.sin(p), -Math.cos(y) * Math.sin(p), Math.cos(p)], f: [Math.sin(y) * Math.cos(p), Math.cos(y) * Math.cos(p), Math.sin(p)] };
+    cur = t; return;
+  }
+  if (!raw) { cur = null; return; }
+  const y = (iosYaw || 0) + manualYaw;
+  t = { r: yawed(raw.r, y), u: yawed(raw.u, y), f: yawed(raw.f, y) };
+  if (!cur) { cur = t; return; }
+  // più il telefono è fermo, più si filtra il tremolio
+  const k = Math.min(0.7, 0.12 + (1 - dot(cur.f, t.f)) * 40);
+  const mix = (a, b) => a.map((x, i) => x + (b[i] - x) * k);
+  const norm = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
+  const f = norm(mix(cur.f, t.f)); let r = mix(cur.r, t.r); const q = dot(r, f);
+  r = norm(r.map((x, i) => x - q * f[i]));
+  cur = { f, r, u: [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]] };
+}
+const heading = () => Math.atan2(cur.f[0], cur.f[1]);
+
+function onGps(p) {
+  if (demo) return;
+  const { latitude: lat, longitude: lon, accuracy } = p.coords, acc = Math.max(accuracy, 2), t = p.timestamp;
+  gpsErr = "";
+  if (!pos) { pos = { lat, lon, v: acc * acc, acc, t }; return; }
+  // filtro di Kalman: ogni nuova lettura pesa quanto è precisa
+  const v = pos.v + Math.min(30, Math.max(0, (t - pos.t) / 1000)) * 2, k = v / (v + acc * acc);
+  pos = { lat: pos.lat + k * (lat - pos.lat), lon: pos.lon + k * (lon - pos.lon), v: (1 - k) * v, acc, t };
+}
+function onGpsErr(e) {
+  gpsErr = e.code === 1 ? "Posizione non autorizzata: attivala nelle impostazioni del browser" : "Segnale GPS assente: spostati all'aperto";
+}
+
+/* ---------- disegno ---------- */
+const cv = $("view"), cx = cv.getContext("2d");
+let W = 0, H = 0, foc = 600;
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0);
+}
+function focal() {
+  const v = $("cam"); let long = Math.max(W, H);
+  if (camOn && v.videoWidth) long = Math.max(v.videoWidth, v.videoHeight) * Math.max(W / v.videoWidth, H / v.videoHeight);
+  foc = long / 2 / Math.tan(FOV / 2 * RAD);
+}
+const shape = (c, pts) => { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); };
+const fill = (c, col) => { c.fillStyle = col; c.fill(); };
+function eyes(c, y, dx, r) {
+  for (const s of [-1, 1]) {
+    c.beginPath(); c.ellipse(s * dx, y, r, r * 1.35, 0, 0, 7); fill(c, "#06323b");
+    c.beginPath(); c.arc(s * dx - r * .25, y - r * .5, r * .35, 0, 7); fill(c, "#fff");
+  }
+}
+// ogni figura sta in un quadrato largo 1, centrato in 0,0
+const SPRITES = [
+  c => { // stella
+    const p = []; for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? .25 : .47; p.push([Math.cos(a) * r, Math.sin(a) * r + .03]); }
+    c.lineJoin = "round"; c.lineWidth = .08; shape(c, p); c.strokeStyle = "#ffc21a"; c.stroke(); fill(c, "#ffc21a");
+    c.save(); c.clip(); c.beginPath(); c.rect(.06, -.6, .6, 1.2); fill(c, "#f39a12"); c.restore();
+    eyes(c, .02, .1, .04); c.beginPath(); c.arc(0, .1, .06, .2, Math.PI - .2); c.lineWidth = .025; c.strokeStyle = "#06323b"; c.stroke();
+  },
+  c => { // gemma
+    shape(c, [[-.46, -.14], [-.25, -.4], [.25, -.4], [.46, -.14], [0, .46]]); fill(c, "#e4325f");
+    shape(c, [[-.46, -.14], [-.2, -.14], [0, .46]]); fill(c, "#ff6d8f");
+    shape(c, [[.46, -.14], [.2, -.14], [0, .46]]); fill(c, "#ad1a45");
+    shape(c, [[-.46, -.14], [-.25, -.4], [-.2, -.14]]); fill(c, "#ffc0cf");
+    shape(c, [[-.2, -.14], [0, -.4], [.2, -.14]]); fill(c, "#ff8fab");
+    shape(c, [[.46, -.14], [.25, -.4], [.2, -.14]]); fill(c, "#d0264f");
+  },
+  c => { // moneta
+    c.beginPath(); c.arc(.04, 0, .44, 0, 7); fill(c, "#b9700a");
+    c.beginPath(); c.arc(-.02, 0, .44, 0, 7); fill(c, "#ffcb2e");
+    c.beginPath(); c.arc(-.02, 0, .33, 0, 7); fill(c, "#f0a51a");
+    c.beginPath(); c.arc(-.02, .02, .31, 0, 7); fill(c, "#ffd95c");
+    c.fillStyle = "#b9700a"; c.fillRect(-.07, -.19, .1, .4);
+    c.beginPath(); c.arc(-.02, 0, .39, 3.5, 4.4); c.lineWidth = .035; c.strokeStyle = "#fff4c2"; c.stroke();
+  },
+  c => { // fantasma
+    const body = () => { c.beginPath(); c.moveTo(-.36, .44); c.lineTo(-.36, -.08); c.bezierCurveTo(-.36, -.6, .36, -.6, .36, -.08); c.lineTo(.36, .44); c.quadraticCurveTo(.24, .28, .12, .42); c.quadraticCurveTo(0, .28, -.12, .42); c.quadraticCurveTo(-.24, .28, -.36, .44); };
+    body(); fill(c, "#fff"); c.save(); c.clip(); c.beginPath(); c.ellipse(.36, .1, .22, .7, 0, 0, 7); fill(c, "#bfe0ea"); c.restore();
+    eyes(c, -.12, .13, .055); c.beginPath(); c.ellipse(0, .06, .05, .07, 0, 0, 7); fill(c, "#d8344a");
+  },
+  c => { // fungo
+    c.beginPath(); c.roundRect ? c.roundRect(-.19, -.05, .38, .5, .14) : c.rect(-.19, -.05, .38, .5); fill(c, "#fff0d2");
+    c.save(); c.clip(); c.fillStyle = "#e5c690"; c.fillRect(.07, -.1, .2, .6); c.restore();
+    c.beginPath(); c.moveTo(-.48, .06); c.bezierCurveTo(-.46, -.62, .46, -.62, .48, .06); c.quadraticCurveTo(0, .2, -.48, .06); fill(c, "#e23b2e");
+    c.save(); c.clip(); c.beginPath(); c.ellipse(.42, -.02, .2, .5, 0, 0, 7); fill(c, "#b4231c");
+    for (const [x, y, r] of [[-.05, -.27, .1], [-.32, -.08, .08], [.21, -.1, .085]]) { c.beginPath(); c.arc(x, y, r, 0, 7); fill(c, "#fff"); }
+    c.restore(); eyes(c, .23, .075, .03);
+  }
+];
+function sprite(c, k, x, y, size, alpha = 1) { c.save(); c.globalAlpha = alpha; c.translate(x, y); c.scale(size, size); SPRITES[k](c); c.restore(); }
+function icon(k) { const c = document.createElement("canvas"); c.width = c.height = 96; sprite(c.getContext("2d"), k, 48, 48, 92); return c; }
+
+function project(e, n, up) {
+  const v = [e, n, up], z = dot(v, cur.f);
+  return z < 0.3 ? null : { x: W / 2 + foc * dot(v, cur.r) / z, y: H / 2 - foc * dot(v, cur.u) / z, z };
+}
+function place(o, l = toLocal(o)) {
+  const dist = Math.hypot(l.e, l.n), near = dist < 1.2;
+  // troppo vicino il GPS non dà una direzione affidabile: si mostra a 1,2 m
+  const k = near ? 1.2 / Math.max(dist, .01) : 1, e = dist < .01 ? 0 : l.e * k, n = dist < .01 ? 1.2 : l.n * k;
+  const p = project(e, n, o.h + o.s / 2 - EYE);
+  return { o, dist, p, g: project(e, n, -EYE), size: p ? foc * o.s / p.z : 0, bear: Math.atan2(e, n) };
+}
+function drawItem(it, t, ghost) {
+  const { o, p, g, dist } = it, size = Math.max(it.size, 18), rank = ghost ? -1 : found.indexOf(o.id);
+  if (g) { cx.beginPath(); cx.ellipse(g.x, g.y, size * .36, size * .09, 0, 0, 7); fill(cx, "rgba(3,25,30,.38)"); }
+  const y = p.y + (calm || ghost ? 0 : Math.sin(t / 500 + o.lat * 1e6) * size * .03);
+  if (rank >= 0) { cx.beginPath(); cx.arc(p.x, y, size * .62, 0, 7); fill(cx, "rgba(31,163,91,.42)"); cx.lineWidth = Math.max(4, size * .05); cx.strokeStyle = "#1fa35b"; cx.stroke(); }
+  sprite(cx, o.k, p.x, y, size, ghost ? .7 : 1);
+  if (rank >= 0) {
+    const r = Math.max(13, size * .17), bx = p.x + size * .44, by = y - size * .44;
+    cx.beginPath(); cx.arc(bx, by, r, 0, 7); fill(cx, "#1fa35b"); cx.lineWidth = r * .16; cx.strokeStyle = "#fff"; cx.stroke();
+    cx.beginPath(); cx.moveTo(bx - r * .45, by); cx.lineTo(bx - r * .1, by + r * .36); cx.lineTo(bx + r * .48, by - r * .36); cx.lineWidth = r * .24; cx.lineCap = cx.lineJoin = "round"; cx.stroke();
+  }
+  const txt = ghost ? "Anteprima" : rank >= 0 ? "Preso" : Math.round(dist) + " m";
+  cx.font = "700 14px system-ui,sans-serif"; cx.textAlign = "center";
+  const w = cx.measureText(txt).width + 16, ty = y + size * .62 + 14;
+  cx.fillStyle = rank >= 0 ? "#157a43" : "rgba(6,50,59,.86)"; cx.fillRect(p.x - w / 2, ty - 11, w, 22);
+  cx.fillStyle = "#fff"; cx.fillText(txt, p.x, ty + 5);
+}
+function hills(base, amp, off, col) {
+  cx.beginPath(); cx.moveTo(0, H);
+  for (let x = 0; x <= W + 12; x += 12) { const a = off + x / foc; cx.lineTo(x, base - amp * (1 + Math.sin(a * 3) * .6 + Math.sin(a * 7 + 1) * .3)); }
+  cx.lineTo(W, H); cx.closePath(); fill(cx, col);
+}
+function scenery(horizon, yaw) {
+  const g = cx.createLinearGradient(0, 0, 0, Math.max(horizon, 1)); g.addColorStop(0, "#1a9fc0"); g.addColorStop(1, "#a5e6e4");
+  cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+  hills(horizon, 38, yaw, "#66bfc4"); hills(horizon + 12, 18, yaw + 2, "#2f929c");
+  cx.fillStyle = "#177380"; cx.fillRect(0, horizon + 10, W, H);
+}
+function radar() {
+  const r = 46, x = W / 2, y = 62 + (parseFloat(getComputedStyle($("hud")).paddingTop) - 12);
+  cx.beginPath(); cx.arc(x, y, r, 0, 7); fill(cx, "rgba(6,50,59,.8)");
+  cx.beginPath(); cx.moveTo(x, y); cx.arc(x, y, r, -Math.PI / 2 - .5, -Math.PI / 2 + .5); fill(cx, "rgba(255,255,255,.22)");
+  const h = heading();
+  for (const o of game.items) {
+    const l = toLocal(o), d = Math.hypot(l.e, l.n), a = Math.atan2(l.e, l.n) - h, q = Math.min(d / RANGE, 1) * (r - 7);
+    cx.beginPath(); cx.arc(x + Math.sin(a) * q, y - Math.cos(a) * q, 4.5, 0, 7); fill(cx, found.includes(o.id) ? "#3ddb86" : "#ffd23f");
+  }
+  cx.beginPath(); cx.arc(x, y, 3.5, 0, 7); fill(cx, "#fff");
+}
+
+let shown = [];
+function draftSpot() { const h = heading(); return { e: Math.sin(h) * draft.d, n: Math.cos(h) * draft.d }; }
+function frame(t) {
+  requestAnimationFrame(frame);
+  focal(); cx.clearRect(0, 0, W, H);
+  if (mode === "home") {
+    const hz = H * .5; scenery(hz, calm ? 0 : t / 60000);
+    const u = Math.min(W * .42, H * .24), b = i => calm ? 0 : Math.sin(t / 700 + i * 2) * 5;
+    [[4, -.75, .02, .8], [2, .82, -.1, .72], [3, .55, -.98, .8], [1, -.72, -1.05, .72], [0, 0, -.35, 1.35]].forEach(([k, x, y, s], i) => {
+      sprite(cx, k, W / 2 + x * u, hz - u * .25 + y * u + b(i), u * s);
+    });
+    const s = cx.createLinearGradient(0, H * .45, 0, H * .66); s.addColorStop(0, "rgba(11,79,92,0)"); s.addColorStop(1, "#0b4f5c");
+    cx.fillStyle = s; cx.fillRect(0, H * .45, W, H); return;
+  }
+  updateView();
+  if (!camOn) scenery(cur ? H / 2 + foc * Math.max(-3, Math.min(3, Math.tan(Math.asin(Math.max(-.95, Math.min(.95, cur.f[2])))))) : H / 2, cur ? heading() : 0);
+  shown = [];
+  if (pos && cur) {
+    shown = game.items.map(o => place(o)).filter(i => i.p && i.dist <= RANGE).sort((a, b) => b.p.z - a.p.z);
+    shown.forEach(i => drawItem(i, t));
+    if (mode === "edit" && draft.d > 0) { const i = place(draft, draftSpot()); if (i.p) drawItem(i, t, true); }
+    radar();
+  }
+  bursts = bursts.filter(b => t - b.t < 700);
+  for (const b of bursts) {
+    const q = (t - b.t) / 700; cx.globalAlpha = 1 - q; cx.fillStyle = "#ffd23f";
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; cx.beginPath(); cx.arc(b.x + Math.cos(a) * (30 + q * 90), b.y + Math.sin(a) * (30 + q * 90), 7 * (1 - q) + 2, 0, 7); cx.fill(); }
+    cx.font = "800 44px system-ui,sans-serif"; cx.textAlign = "center"; cx.lineWidth = 6; cx.strokeStyle = "#06323b"; cx.strokeText("+1", b.x, b.y - q * 60); cx.fillText("+1", b.x, b.y - q * 60); cx.globalAlpha = 1;
+  }
+}
+
+/* ---------- testi ---------- */
+function hintText() {
+  if (!demo) {
+    if (gpsErr && !pos) return gpsErr;
+    if (!pos) return "Cerco la tua posizione…";
+    if (!raw) return "Bussola non disponibile su questo dispositivo";
+  }
+  if (mode === "edit") return demo ? "Trascina per guardarti intorno" : `GPS preciso a circa ${Math.round(pos.acc)} m`;
+  if (!game.items.length) return "Non ci sono oggetti: esci e nascondine qualcuno";
+  const left = game.items.filter(o => !found.includes(o.id)).map(o => place(o)).sort((a, b) => a.dist - b.dist)[0];
+  if (!left) return "Li hai presi tutti!";
+  if (shown.some(i => !found.includes(i.o.id) && inScreen(i))) return "Eccolo! Toccalo per prenderlo";
+  const a = wrap((left.bear - heading()) / RAD), side = Math.abs(a) < 25 ? "davanti a te" : Math.abs(a) > 140 ? "dietro di te" : a > 0 ? "a destra" : "a sinistra";
+  return `Il più vicino è a ${left.dist > 1500 ? (left.dist / 1000).toFixed(1).replace(".", ",") + " km" : Math.round(left.dist) + " m"}, ${side}`;
+}
+const inScreen = i => i.p.x > 0 && i.p.x < W && i.p.y > 0 && i.p.y < H;
+let toastT;
+function toast(s) { $("toast").textContent = s; $("toast").hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $("toast").hidden = true, 2600); }
+const m = v => String(v).replace(".", ",") + " m";
+function refresh() {
+  const n = game.items.length, f = game.items.filter(o => found.includes(o.id)).length;
+  $("pts").textContent = mode === "edit" ? n : f;
+  $("tot").textContent = mode === "edit" ? "oggetti" : `su ${n}`;
+  $("oD").textContent = draft.d ? m(draft.d) : "qui"; $("oS").textContent = m(draft.s); $("oH").textContent = m(draft.h);
+  $("rD").value = draft.d; $("rS").value = draft.s; $("rH").value = draft.h;
+  [...$("kinds").children].forEach((b, i) => b.setAttribute("aria-pressed", i === draft.k));
+  $("intro").textContent = !n ? "Nascondi oggetti virtuali in posti veri. Chi li inquadra col telefono e li tocca fa un punto." : `In questa partita: ${n} oggett${n === 1 ? "o" : "i"}, ${f} pres${f === 1 ? "o" : "i"}. Inquadrali e toccali per fare punti.`;
+  $("bPlay").disabled = !n; $("bPlay").className = n ? "main" : ""; $("bEdit").className = n ? "" : "main";
+}
+setInterval(() => { if (mode !== "home") { const s = (cur && pos) || !demo ? safeHint() : ""; if ($("hint").textContent !== s) $("hint").textContent = s; $("bAdd").disabled = !(pos && cur); } }, 250);
+function safeHint() { return pos && raw && !cur ? "Un attimo…" : hintText(); }
+
+/* ---------- finestre ---------- */
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+function ask(title, text, yes, no) {
+  $("askT").textContent = title; $("askP").textContent = text; $("askYes").textContent = yes; $("askNo").textContent = no;
+  return new Promise(r => {
+    const d = $("dAsk"); let v = false;
+    $("askYes").onclick = () => { v = true; d.close(); }; $("askNo").onclick = () => d.close();
+    d.onclose = () => r(v); d.showModal();
+  });
+}
+
+/* ---------- avvio e uscita ---------- */
+async function startSensors() {
+  // su iPhone il permesso va chiesto subito, dentro il tocco
+  const motion = typeof DeviceOrientationEvent !== "undefined" && DeviceOrientationEvent.requestPermission ? DeviceOrientationEvent.requestPermission().catch(() => "denied") : Promise.resolve("granted");
+  if (!window.isSecureContext) toast("Serve un indirizzo https per usare fotocamera e GPS");
+  if (navigator.geolocation && watchId === null) watchId = navigator.geolocation.watchPosition(onGps, onGpsErr, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  const cam = navigator.mediaDevices?.getUserMedia ? navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } }).catch(() => null) : Promise.resolve(null);
+  if (await motion !== "granted") toast("Autorizza i sensori di movimento per giocare");
+  addEventListener("deviceorientationabsolute", onOrient); addEventListener("deviceorientation", onOrient);
+  const s = await cam;
+  if (mode === "home" || demo) { s?.getTracks().forEach(x => x.stop()); return; }
+  if (s) { $("cam").srcObject = s; $("cam").hidden = false; camOn = true; $("cam").play().catch(() => {}); }
+  else toast("Fotocamera non disponibile: uso uno sfondo disegnato");
+  keepAwake();
+}
+function keepAwake() { navigator.wakeLock?.request("screen").then(w => wake = w).catch(() => {}); }
+function enter(which) {
+  mode = which; $("home").hidden = true; $("hud").hidden = false; $("editor").hidden = which !== "edit"; $("hint").textContent = ""; refresh();
+  try { audio ??= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
+  if (!demo) startSensors();
+}
+function leave() {
+  mode = "home"; $("home").hidden = false; $("hud").hidden = true; $("toast").hidden = true;
+  $("cam").srcObject?.getTracks().forEach(x => x.stop()); $("cam").srcObject = null; $("cam").hidden = true; camOn = false;
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null;
+  removeEventListener("deviceorientationabsolute", onOrient); removeEventListener("deviceorientation", onOrient);
+  wake?.release?.().catch(() => {}); wake = null;
+  pos = raw = cur = iosYaw = null; absolute = false; manualYaw = 0; gpsErr = "";
+  if (demo) { demo = false; ({ game, found } = backup); }
+  refresh();
+}
+$("bPlay").onclick = () => enter("play");
+$("bEdit").onclick = () => enter("edit");
+$("bBack").onclick = leave;
+$("bDemo").onclick = () => {
+  backup = { game, found }; demo = true; demoYaw = 0; demoPitch = -4;
+  pos = { lat: 45, lon: 9, acc: 5, v: 1, t: 0 };
+  const at = (k, e, n, h, s) => ({ id: "p" + k, k, ...toGeo(e, n), h, s });
+  game = { id: "prova", items: [at(0, -.6, 7, .8, 1), at(1, 6, 5, .5, 1), at(2, 1.8, 14, 0, 1.6), at(3, -8, 3, 1, 1.4), at(4, -2, -10, 0, 1.5)] }; found = [];
+  enter("play"); toast("Prova: trascina il dito per girarti");
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden && mode !== "home" && camOn) { $("cam").play().catch(() => {}); keepAwake(); } });
+
+/* ---------- tocco: prende un oggetto; trascinamento: gira o riallinea ---------- */
+let press = null;
+cv.addEventListener("pointerdown", e => { press = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, drag: false }; try { cv.setPointerCapture(e.pointerId); } catch {} });
+cv.addEventListener("pointermove", e => {
+  if (!press || press.id !== e.pointerId) return;
+  if (!press.drag && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 18) { press.drag = true; press.lx = e.clientX; press.ly = e.clientY; if (!demo && mode !== "home") toast("Allineo la bussola"); }
+  if (!press.drag) return;
+  const dx = (e.clientX - press.lx) / foc / RAD, dy = (e.clientY - press.ly) / foc / RAD; press.lx = e.clientX; press.ly = e.clientY;
+  if (demo) { demoYaw -= dx; demoPitch = Math.max(-60, Math.min(60, demoPitch + dy)); } else manualYaw = wrap(manualYaw - dx);
+});
+cv.addEventListener("pointercancel", () => press = null);
+cv.addEventListener("pointerup", e => { if (press && !press.drag && mode === "play") tap(e.clientX, e.clientY); press = null; });
+function tap(x, y) {
+  const hits = shown.filter(i => Math.hypot(i.p.x - x, i.p.y - y) < Math.max(i.size * .55, 32)).reverse();   // dal più vicino
+  const hit = hits.find(i => !found.includes(i.o.id));
+  if (!hit) { if (hits.length) toast("Questo l'hai già preso"); return; }
+  found.push(hit.o.id); saveFound(); refresh();
+  bursts.push({ x: hit.p.x, y: hit.p.y, t: performance.now() });
+  $("score").classList.remove("pop"); void $("score").offsetWidth; $("score").classList.add("pop");
+  navigator.vibrate?.(60); beep();
+  if (game.items.every(o => found.includes(o.id))) setTimeout(async () => {
+    if (mode !== "play") return;
+    if (await ask("Li hai trovati tutti!", `Punteggio finale: ${game.items.length} su ${game.items.length}.`, "Gioca ancora", "Resta qui")) { found = []; saveFound(); refresh(); }
+  }, 900);
+}
+function beep() {
+  if (!audio) return;
+  [660, 990].forEach((f, i) => { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .09; o.frequency.value = f; o.type = "triangle"; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .22); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .24); });
+}
+addEventListener("keydown", e => {   // solo per la prova al computer
+  if (!demo || document.querySelector("dialog[open]") || e.target.tagName === "INPUT") return;
+  const s = { ArrowUp: 1, ArrowDown: -1 }[e.key], r = { ArrowLeft: -5, ArrowRight: 5 }[e.key];
+  if (r) demoYaw += r; if (s && cur) Object.assign(pos, toGeo(Math.sin(heading()) * s, Math.cos(heading()) * s));
+});
+
+/* ---------- editor ---------- */
+KINDS.forEach((n, i) => { const b = document.createElement("button"); b.append(icon(i)); b.setAttribute("aria-label", n); b.onclick = () => { draft.k = i; save("caccia.pennello", draft); refresh(); }; $("kinds").append(b); });
+for (const [id, k] of [["rD", "d"], ["rS", "s"], ["rH", "h"]]) $(id).oninput = e => { draft[k] = +e.target.value; save("caccia.pennello", draft); refresh(); };
+$("bAdd").onclick = () => {
+  if (!pos || !cur) return;
+  const s = draftSpot(); game.items.push({ id: newId(), k: draft.k, ...toGeo(s.e, s.n), h: draft.h, s: draft.s });
+  saveGame(); refresh(); toast(KINDS[draft.k] + ": posizione fissata"); navigator.vibrate?.(30);
+};
+function drawList() {
+  $("list").replaceChildren(...game.items.map(o => {
+    const li = document.createElement("li"), sp = document.createElement("span"), b = document.createElement("button");
+    sp.textContent = `${KINDS[o.k]}, grande ${m(o.s)}` + (pos ? `, a ${Math.round(place2(o))} m da te` : "");
+    b.textContent = "Elimina"; b.className = "quiet danger"; b.onclick = () => { game.items = game.items.filter(x => x !== o); found = found.filter(x => x !== o.id); saveGame(); saveFound(); refresh(); drawList(); };
+    li.append(icon(o.k), sp, b); return li;
+  }));
+  if (!game.items.length) $("list").textContent = "Ancora nessun oggetto.";
+  $("bClear").disabled = !game.items.length;
+}
+const place2 = o => { const l = toLocal(o); return Math.hypot(l.e, l.n); };
+$("bList").onclick = () => { drawList(); $("dList").showModal(); };
+$("bClear").onclick = async () => {
+  $("dList").close();
+  if (await ask("Eliminare tutti gli oggetti?", "Non si può annullare. Il punteggio riparte da zero.", "Elimina tutti", "Annulla")) { game = { id: newId(), items: [] }; found = []; saveGame(); refresh(); }
+};
+$("bShare").onclick = () => {
+  if (!game.items.length) return toast("Prima nascondi almeno un oggetto");
+  $("linkbox").value = location.href.split("#")[0] + "#g=" + encode(game); $("dShare").showModal();
+};
+$("bSend").onclick = async () => {
+  const url = $("linkbox").value;
+  if (navigator.share) { try { await navigator.share({ title: "Caccia agli oggetti", url }); $("dShare").close(); return; } catch (e) { if (e.name === "AbortError") return; } }
+  try { await navigator.clipboard.writeText(url); $("bSend").textContent = "Link copiato"; } catch { $("linkbox").select(); document.execCommand("copy"); $("bSend").textContent = "Link copiato"; }
+  setTimeout(() => $("bSend").textContent = "Invia il link", 2000);
+};
+
+/* ---------- partita ricevuta con un link ---------- */
+async function readLink() {
+  if (!location.hash.startsWith("#g=")) return;
+  const g = decode(location.hash.slice(3)); history.replaceState(null, "", location.pathname + location.search);
+  if (!g) { await ask("Link non valido", "Fatti mandare di nuovo il link della partita.", "Ho capito", "Chiudi"); return; }
+  if (mode !== "home") leave();
+  if (game.items.length && encode(game) !== encode(g) && !await ask("Aprire la nuova partita?", `Contiene ${g.items.length} oggetti e sostituisce quella salvata su questo telefono.`, "Apri", "Tieni la mia")) return;
+  game = g; found = load("caccia.trovati." + g.id, []); saveGame(); refresh();
+}
+addEventListener("hashchange", readLink);
+addEventListener("resize", resize);
+resize(); refresh(); readLink(); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
